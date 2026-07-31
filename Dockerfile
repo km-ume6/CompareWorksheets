@@ -2,6 +2,9 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 COPY ["CompareWorksheets.sln", "./"]
+COPY ["docker-compose.dcproj", "./"]
+COPY ["docker-compose.yml", "./"]
+COPY ["docker-compose.override.yml", "./"]
 COPY ["MesWEB/CompareWorksheets.csproj", "MesWEB/"]
 COPY ["MesWEB.Shared/CompareWorksheets.Shared.csproj", "MesWEB.Shared/"]
 COPY ["MesWEB.ExcelCompare/CompareWorksheets.ExcelCompare.csproj", "MesWEB.ExcelCompare/"]
