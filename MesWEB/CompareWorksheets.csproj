@@ -6,8 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>MesWEB</RootNamespace>
     <UserSecretsId>de1f20d6-0394-4c7e-9c47-1b9ed0e7de1a</UserSecretsId>
-    <!-- コンチE��ビルド時の斁E��化け対筁E-->
+    <!-- コンチE��ビルド時の斁E��化け対筁E-->
     <Utf8Output>true</Utf8Output>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,6 +21,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.10" />
+    <PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.23.0" />
   </ItemGroup>
 
   <ItemGroup>
