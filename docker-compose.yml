@@ -1,0 +1,6 @@
+services:
+  compareworksheets:
+    image: ${DOCKER_REGISTRY-}compareworksheets
+    build:
+      context: .
+      dockerfile: MesWEB/Dockerfile
