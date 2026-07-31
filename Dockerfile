@@ -5,7 +5,6 @@ COPY ["CompareWorksheets.sln", "./"]
 COPY ["MesWEB/CompareWorksheets.csproj", "MesWEB/"]
 COPY ["MesWEB.Shared/CompareWorksheets.Shared.csproj", "MesWEB.Shared/"]
 COPY ["MesWEB.ExcelCompare/CompareWorksheets.ExcelCompare.csproj", "MesWEB.ExcelCompare/"]
-COPY ["MesWEB.GrowthNote/MesWEB.GrowthNote.csproj", "MesWEB.GrowthNote/"]
 
 RUN dotnet restore "CompareWorksheets.sln"
 
@@ -18,12 +17,12 @@ RUN dotnet publish "CompareWorksheets.csproj" -c Release -o /app/publish /p:UseA
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
-ENV ASPNETCORE_URLS=http://+:6100
+ENV ASPNETCORE_URLS=http://+:6101
 ENV ASPNETCORE_ENVIRONMENT=Production
 
-EXPOSE 6100
+EXPOSE 6101
 
 COPY --from=build /app/publish .
 
-ENTRYPOINT ["dotnet", "MesWEB.dll"]
+ENTRYPOINT ["dotnet", "CompareWorksheets.dll"]
 
