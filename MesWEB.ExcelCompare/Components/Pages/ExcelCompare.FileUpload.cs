@@ -52,7 +52,7 @@ public partial class ExcelCompare
 
                 try
                 {
-                    XLWorkbook workbook;
+                    XLWorkbook? workbook = null;
 
                     if (nameLower.EndsWith(".xls"))
                     {
@@ -66,17 +66,17 @@ public partial class ExcelCompare
                             };
                             var ds = reader.AsDataSet(conf);
 
-                            workbook = new XLWorkbook();
+                            var workbookForXls = new XLWorkbook();
                             foreach (System.Data.DataTable table in ds.Tables)
                             {
                                 var sheetName = string.IsNullOrWhiteSpace(table.TableName) ? "Sheet" : table.TableName;
                                 var uniqueName = sheetName;
                                 var idx = 1;
-                                while (workbook.Worksheets.Any(ws => ws.Name == uniqueName))
+                                while (workbookForXls.Worksheets.Any(ws => ws.Name == uniqueName))
                                 {
                                     uniqueName = $"{sheetName}_{idx++}";
                                 }
-                                var ws = workbook.Worksheets.Add(uniqueName);
+                                var ws = workbookForXls.Worksheets.Add(uniqueName);
 
                                 for (int r = 0; r < table.Rows.Count; r++)
                                 {
@@ -90,6 +90,8 @@ public partial class ExcelCompare
                                     }
                                 }
                             }
+
+                            workbook = workbookForXls;
                         }
                         catch (Exception xlsEx)
                         {
@@ -101,6 +103,11 @@ public partial class ExcelCompare
                     {
                         memoryStream.Position = 0;
                         workbook = new XLWorkbook(memoryStream);
+                    }
+
+                    if (workbook is null)
+                    {
+                        throw new InvalidOperationException("ワークブックの作成に失敗しました。");
                     }
 
                     uploadedBooks.Add(new UploadedBook

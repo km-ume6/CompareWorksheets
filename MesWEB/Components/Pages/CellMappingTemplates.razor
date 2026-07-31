@@ -228,8 +228,7 @@ else
             catch { tpl.TemplateName = file.Name.Replace(".xlsx","",StringComparison.OrdinalIgnoreCase); }
 
             // items sheet: try to find a sheet with suffix _Items or second sheet
-            IXLWorksheet itemsSheet = null!;
-            itemsSheet = wb.Worksheets.FirstOrDefault(ws => ws.Name.EndsWith("_Items", StringComparison.OrdinalIgnoreCase)) ?? wb.Worksheets.Skip(1).FirstOrDefault();
+            var itemsSheet = wb.Worksheets.FirstOrDefault(ws => ws.Name.EndsWith("_Items", StringComparison.OrdinalIgnoreCase)) ?? wb.Worksheets.Skip(1).FirstOrDefault();
             if (itemsSheet != null)
             {
                 var rows = itemsSheet.RowsUsed().Skip(1);
