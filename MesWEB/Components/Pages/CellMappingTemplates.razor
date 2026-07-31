@@ -1,0 +1,597 @@
+@page "/cell-mapping/templates"
+@rendermode InteractiveServer
+@using MesWEB.Shared.Data
+@using ClosedXML.Excel
+@inject IJSRuntime JS
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject Microsoft.Extensions.Logging.ILogger<CellMappingTemplatesPage> Logger
+
+<PageTitle>セルマッピング テンプレート</PageTitle>
+
+<h3>セルマッピング テンプレート (ラベルツリー)</h3>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="mb-2">
+            <label class="form-label mb-1">テンプレートのエクスポート / インポート (.xlsx)</label>
+            <div class="d-flex gap-2">
+                <InputFile style="display:none" id="importXlsxInput" OnChange="HandleImportFile" accept=".xlsx" />
+                <button class="btn btn-sm btn-outline-primary" @onclick="TriggerImportInput">インポート (.xlsx)</button>
+                <button class="btn btn-sm btn-outline-success" @onclick="ExportAllTemplates">全テンプレートをエクスポート (.xlsx)</button>
+            </div>
+        </div>
+        <div class="row g-2 align-items-center">
+            <div class="col-auto"><label class="form-label mb-0">新規ラベル名</label></div>
+            <div class="col"><input class="form-control" @bind="newLabelName" placeholder="例) 装置A" /></div>
+            <div class="col-auto"><button class="btn btn-primary" @onclick="AddLabel" disabled="@(string.IsNullOrWhiteSpace(newLabelName) || isBusy)">追加</button></div>
+        </div>
+    </div>
+
+@if (showImportPreview && importPreviewTemplate != null)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h5>インポートプレビュー: @importPreviewTemplate.TemplateName</h5>
+            <p class="text-muted">説明: @importPreviewTemplate.Description</p>
+            <p>項目数: @importPreviewTemplate.MappingItems.Count</p>
+            <div class="mb-2">
+                <button class="btn btn-sm btn-primary" @onclick="ConfirmImport">取り込み実行（名前を付けて新規作成）</button>
+                <button class="btn btn-sm btn-secondary" @onclick="() => { showImportPreview = false; importPreviewTemplate = null; }">キャンセル</button>
+            </div>
+            <div style="max-height:240px;overflow:auto;border:1px solid #eee;padding:8px;background:#fafafa;">
+                <table class="table table-sm">
+                    <thead><tr><th>#</th><th>項目名</th><th>Sheet1</th><th>Cell1</th><th>Sheet2</th><th>Cell2</th></tr></thead>
+                    <tbody>
+                        @foreach (var it in importPreviewTemplate.MappingItems.OrderBy(i => i.SortOrder))
+                        {
+                            <tr>
+                                <td>@it.SortOrder</td>
+                                <td>@it.ItemName</td>
+                                <td>@it.Sheet1Name</td>
+                                <td>@it.Sheet1Cell</td>
+                                <td>@it.Sheet2Name</td>
+                                <td>@it.Sheet2Cell</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+}
+</div>
+
+@if (isBusy)
+{
+    <p><em>処理中...</em></p>
+}
+else if (labels.Count == 0 && unclassifiedTemplates.Count == 0)
+{
+    <p>テンプレートはまだ存在しません。</p>
+}
+else
+{
+    <div class="accordion" id="labelAccordion">
+        @foreach (var label in labels.OrderBy(l => l.SortOrder).ThenBy(l => l.LabelName))
+        {
+            var collapseId = $"collapse-label-{label.LabelId}";
+            <div class="accordion-item">
+                <h2 class="accordion-header" id="heading-@label.LabelId">
+                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#@collapseId" aria-expanded="false" aria-controls="@collapseId">
+                        <strong>@label.LabelName</strong>
+                        <span class="ms-2 text-muted">(@(label.Templates.Count))</span>
+                    </button>
+                </h2>
+                <div id="@collapseId" class="accordion-collapse collapse" aria-labelledby="heading-@label.LabelId" data-bs-parent="#labelAccordion">
+                    <div class="accordion-body">
+                        <div class="mb-2 d-flex flex-wrap gap-2 align-items-center">
+                            @if (editingLabelId == label.LabelId)
+                            {
+                                <input class="form-control" style="max-width:260px" @bind="editLabelName" />
+                                <button class="btn btn-sm btn-success" @onclick="() => SaveLabelName(label)">保存</button>
+                                <button class="btn btn-sm btn-secondary" @onclick="CancelEditLabel">キャンセル</button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditLabel(label)">名称編集</button>
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteLabel(label)" disabled="@(label.Templates.Any() || isBusy)">削除</button>
+                            }
+                        </div>
+
+                        <table class="table table-sm table-bordered align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width:40%">テンプレート名</th>
+                                    <th>説明</th>
+                                    <th style="width:140px">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var t in label.Templates.OrderBy(t => t.TemplateName))
+                                {
+                                    <tr>
+                                        <td>
+                                            @if (editingTemplateId == t.TemplateId)
+                                            {
+                                                <input class="form-control form-control-sm" @bind="editTemplateName" />
+                                            }
+                                            else
+                                            {
+                                                <span>@t.TemplateName</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            @if (editingTemplateId == t.TemplateId)
+                                            {
+                                                <input class="form-control form-control-sm" @bind="editTemplateDescription" />
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">@t.Description</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            @if (editingTemplateId == t.TemplateId)
+                                            {
+                                                <div class="btn-group btn-group-sm">
+                                                    <button class="btn btn-success" @onclick="() => SaveTemplate(t)">保存</button>
+                                                    <button class="btn btn-secondary" @onclick="CancelEditTemplate">キャンセル</button>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <div class="btn-group btn-group-sm">
+                                                    <button class="btn btn-outline-secondary" @onclick="() => StartEditTemplate(t)">編集</button>
+                                                    <button class="btn btn-outline-danger" @onclick="() => DeleteTemplate(t)">削除</button>
+                                                </div>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                                <tr>
+                                    <td colspan="3">
+                                        <div class="d-flex flex-wrap gap-2">
+                                            <input class="form-control form-control-sm" style="max-width:220px" @bind="newTemplateName[label.LabelId]" placeholder="新規テンプレート名" />
+                                            <input class="form-control form-control-sm" style="max-width:260px" @bind="newTemplateDescription[label.LabelId]" placeholder="説明 (任意)" />
+                                            <button class="btn btn-sm btn-primary" @onclick="() => AddTemplate(label)" disabled="@(isBusy || string.IsNullOrWhiteSpace(newTemplateName.GetValueOrDefault(label.LabelId)))">追加</button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (unclassifiedTemplates.Any())
+    {
+        <h5 class="mt-4">未分類 (@unclassifiedTemplates.Count)</h5>
+        <table class="table table-sm table-bordered">
+            <thead class="table-light">
+                <tr><th style="width:40%">テンプレート名</th><th>説明</th><th style="width:160px">操作</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var t in unclassifiedTemplates.OrderBy(t => t.TemplateName))
+                {
+                    <tr>
+                        <td>@t.TemplateName</td>
+                        <td><span class="text-muted">@t.Description</span></td>
+                        <td>
+                            <select class="form-select form-select-sm" @onchange="e => MoveTemplateToLabel(t, e.Value?.ToString())">
+                                <option value="">-- ラベルへ移動 --</option>
+                                @foreach (var l in labels.OrderBy(l => l.SortOrder))
+                                {
+                                    <option value="@l.LabelId">@l.LabelName</option>
+                                }
+                            </select>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    // --- XLSX import/export support ---
+    private bool showImportPreview = false;
+    private CellMappingTemplate? importPreviewTemplate;
+
+    private async Task TriggerImportInput()
+    {
+        // call small JS helper to click the hidden file input
+        await JS.InvokeVoidAsync("triggerFileInput", "importXlsxInput");
+    }
+
+    private async Task HandleImportFile(Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null) return;
+        isBusy = true;
+        try
+        {
+            using var ms = new MemoryStream();
+            await file.OpenReadStream(10 * 1024 * 1024).CopyToAsync(ms); // limit 10MB
+            ms.Position = 0;
+            using var wb = new XLWorkbook(ms);
+            // read first worksheet as template metadata if exists
+            var tpl = new CellMappingTemplate();
+            try
+            {
+                var ws = wb.Worksheets.First();
+                tpl.TemplateName = ws.Cell(1,2).GetString() ?? file.Name.Replace(".xlsx","",StringComparison.OrdinalIgnoreCase);
+                tpl.Description = ws.Cell(2,2).GetString();
+            }
+            catch { tpl.TemplateName = file.Name.Replace(".xlsx","",StringComparison.OrdinalIgnoreCase); }
+
+            // items sheet: try to find a sheet with suffix _Items or second sheet
+            IXLWorksheet itemsSheet = null!;
+            itemsSheet = wb.Worksheets.FirstOrDefault(ws => ws.Name.EndsWith("_Items", StringComparison.OrdinalIgnoreCase)) ?? wb.Worksheets.Skip(1).FirstOrDefault();
+            if (itemsSheet != null)
+            {
+                var rows = itemsSheet.RowsUsed().Skip(1);
+                tpl.MappingItems = new List<CellMappingItem>();
+                foreach (var r in rows)
+                {
+                    try
+                    {
+                        var it = new CellMappingItem
+                        {
+                            SortOrder = (int?)r.Cell(1).GetValue<int?>() ?? 0,
+                            ItemName = r.Cell(2).GetString() ?? string.Empty,
+                            Sheet1Name = r.Cell(3).GetString() ?? string.Empty,
+                            Sheet1Cell = r.Cell(4).GetString() ?? string.Empty,
+                            Sheet1Formula = (int?)r.Cell(5).GetValue<int?>() ?? 0,
+                            Sheet2Name = r.Cell(6).GetString() ?? string.Empty,
+                            Sheet2Cell = r.Cell(7).GetString() ?? string.Empty,
+                            Sheet2Formula = (int?)r.Cell(8).GetValue<int?>() ?? 0,
+                            DecimalPlaces = (int?)r.Cell(9).GetValue<int?>() ?? 2,
+                            Tolerance = (double?)r.Cell(10).GetValue<double?>() ?? 0.0
+                        };
+                        tpl.MappingItems.Add(it);
+                    }
+                    catch { continue; }
+                }
+            }
+
+            importPreviewTemplate = tpl;
+            showImportPreview = true;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Import failed");
+            // ignore show
+        }
+        finally
+        {
+            isBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ExportAllTemplates()
+    {
+        // export all templates into a single workbook with multiple sheets
+        using var db = DbFactory.CreateDbContext();
+        var templates = await db.CellMappingTemplates.Include(t => t.MappingItems).ToListAsync();
+        using var wb = new XLWorkbook();
+
+        foreach (var t in templates)
+        {
+            var ws = wb.Worksheets.Add(string.IsNullOrWhiteSpace(t.TemplateName) ? $"Template_{t.TemplateId}" : t.TemplateName.Length > 31 ? t.TemplateName.Substring(0,31) : t.TemplateName);
+            ws.Cell(1,1).Value = "TemplateName";
+            ws.Cell(1,2).Value = t.TemplateName;
+            ws.Cell(2,1).Value = "Description";
+            ws.Cell(2,2).Value = t.Description ?? string.Empty;
+
+            var itemsSheet = wb.Worksheets.Add(ws.Name + "_Items");
+            var hdr = new[] { "SortOrder","ItemName","Sheet1Name","Sheet1Cell","Sheet1Formula","Sheet2Name","Sheet2Cell","Sheet2Formula","DecimalPlaces","Tolerance" };
+            for (int i=0;i<hdr.Length;i++) itemsSheet.Cell(1,i+1).Value = hdr[i];
+            var row=2;
+            foreach(var it in t.MappingItems.OrderBy(i=>i.SortOrder))
+            {
+                itemsSheet.Cell(row,1).Value = it.SortOrder;
+                itemsSheet.Cell(row,2).Value = it.ItemName;
+                itemsSheet.Cell(row,3).Value = it.Sheet1Name;
+                itemsSheet.Cell(row,4).Value = it.Sheet1Cell;
+                itemsSheet.Cell(row,5).Value = it.Sheet1Formula;
+                itemsSheet.Cell(row,6).Value = it.Sheet2Name;
+                itemsSheet.Cell(row,7).Value = it.Sheet2Cell;
+                itemsSheet.Cell(row,8).Value = it.Sheet2Formula;
+                itemsSheet.Cell(row,9).Value = it.DecimalPlaces;
+                itemsSheet.Cell(row,10).Value = it.Tolerance;
+                row++;
+            }
+        }
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        var bytes = ms.ToArray();
+        var base64 = Convert.ToBase64String(bytes);
+        await JS.InvokeVoidAsync("downloadFileFromBase64", base64, "cell-mapping-templates.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    }
+
+    private async Task ConfirmImport()
+    {
+        if (importPreviewTemplate is null) return;
+        isBusy = true;
+        try
+        {
+            using var db = DbFactory.CreateDbContext();
+            // ensure unique name: append suffix if exists
+            var baseName = importPreviewTemplate.TemplateName ?? "ImportedTemplate";
+            var targetName = baseName;
+            int suffix = 1;
+            while (await db.CellMappingTemplates.AnyAsync(x => x.TemplateName == targetName))
+            {
+                targetName = baseName + " (imported " + suffix + ")";
+                suffix++;
+            }
+
+            var newTemplate = new CellMappingTemplate
+            {
+                TemplateName = targetName,
+                Description = importPreviewTemplate.Description,
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow,
+                LabelId = importPreviewTemplate.LabelId
+            };
+            db.CellMappingTemplates.Add(newTemplate);
+            await db.SaveChangesAsync();
+
+            var items = importPreviewTemplate.MappingItems.Select(it => new CellMappingItem
+            {
+                TemplateId = newTemplate.TemplateId,
+                SortOrder = it.SortOrder,
+                ItemName = it.ItemName,
+                Sheet1Name = it.Sheet1Name,
+                Sheet1Cell = it.Sheet1Cell,
+                Sheet1Formula = it.Sheet1Formula,
+                Sheet2Name = it.Sheet2Name,
+                Sheet2Cell = it.Sheet2Cell,
+                Sheet2Formula = it.Sheet2Formula,
+                DecimalPlaces = it.DecimalPlaces,
+                Tolerance = it.Tolerance
+            }).ToList();
+
+            db.CellMappingItems.AddRange(items);
+            await db.SaveChangesAsync();
+        }
+        finally
+        {
+            isBusy = false;
+            showImportPreview = false;
+            importPreviewTemplate = null;
+            await LoadTree();
+        }
+    }
+
+    private List<CellMappingLabel> labels = new();
+    private List<CellMappingTemplate> unclassifiedTemplates = new();
+
+    private string newLabelName = string.Empty;
+    private bool isBusy;
+
+    private Dictionary<int, string> newTemplateName = new();
+    private Dictionary<int, string?> newTemplateDescription = new();
+
+    private int? editingLabelId;
+    private string editLabelName = string.Empty;
+
+    private int? editingTemplateId;
+    private string editTemplateName = string.Empty;
+    private string? editTemplateDescription;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTree();
+    }
+
+    private async Task LoadTree()
+    {
+        isBusy = true;
+        try
+        {
+            using var db = DbFactory.CreateDbContext();
+            labels = await db.CellMappingLabels
+                .Include(l => l.Templates)
+                .OrderBy(l => l.SortOrder)
+                .ThenBy(l => l.LabelName)
+                .ToListAsync();
+
+            unclassifiedTemplates = await db.CellMappingTemplates
+                .Where(t => t.LabelId == null)
+                .ToListAsync();
+
+            foreach (var label in labels)
+            {
+                if (!newTemplateName.ContainsKey(label.LabelId))
+                    newTemplateName[label.LabelId] = string.Empty;
+                if (!newTemplateDescription.ContainsKey(label.LabelId))
+                    newTemplateDescription[label.LabelId] = string.Empty;
+            }
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task AddLabel()
+    {
+        if (string.IsNullOrWhiteSpace(newLabelName)) return;
+        isBusy = true;
+        try
+        {
+            using var db = DbFactory.CreateDbContext();
+            var maxSort = await db.CellMappingLabels.AnyAsync() ? await db.CellMappingLabels.MaxAsync(l => l.SortOrder) : 0;
+            var label = new CellMappingLabel { LabelName = newLabelName.Trim(), SortOrder = maxSort + 1 };
+            db.CellMappingLabels.Add(label);
+            await db.SaveChangesAsync();
+            newLabelName = string.Empty;
+            
+            newTemplateName[label.LabelId] = string.Empty;
+            newTemplateDescription[label.LabelId] = string.Empty;
+            
+            await LoadTree();
+        }
+        finally { isBusy = false; }
+    }
+
+    private void StartEditLabel(CellMappingLabel label)
+    {
+        editingLabelId = label.LabelId;
+        editLabelName = label.LabelName;
+    }
+    private void CancelEditLabel() => editingLabelId = null;
+
+    private async Task SaveLabelName(CellMappingLabel label)
+    {
+        if (editingLabelId != label.LabelId) return;
+        isBusy = true;
+        try
+        {
+            using var db = DbFactory.CreateDbContext();
+            var entity = await db.CellMappingLabels.FirstOrDefaultAsync(l => l.LabelId == label.LabelId);
+            if (entity != null)
+            {
+                entity.LabelName = editLabelName.Trim();
+                await db.SaveChangesAsync();
+            }
+        }
+        finally
+        {
+            editingLabelId = null;
+            isBusy = false;
+            await LoadTree();
+        }
+    }
+
+    private async Task DeleteLabel(CellMappingLabel label)
+    {
+        if (label.Templates.Any()) return;
+        isBusy = true;
+        try
+        {
+            using var db = DbFactory.CreateDbContext();
+            var entity = await db.CellMappingLabels.FirstOrDefaultAsync(l => l.LabelId == label.LabelId);
+            if (entity != null)
+            {
+                db.CellMappingLabels.Remove(entity);
+                await db.SaveChangesAsync();
+                
+                newTemplateName.Remove(label.LabelId);
+                newTemplateDescription.Remove(label.LabelId);
+            }
+        }
+        finally
+        {
+            isBusy = false;
+            await LoadTree();
+        }
+    }
+
+    private async Task AddTemplate(CellMappingLabel label)
+    {
+        if (!newTemplateName.TryGetValue(label.LabelId, out var name) || string.IsNullOrWhiteSpace(name)) return;
+        isBusy = true;
+        try
+        {
+            using var db = DbFactory.CreateDbContext();
+            var template = new CellMappingTemplate
+            {
+                TemplateName = name.Trim(),
+                Description = newTemplateDescription.GetValueOrDefault(label.LabelId)?.Trim(),
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow,
+                LabelId = label.LabelId
+            };
+            db.CellMappingTemplates.Add(template);
+            await db.SaveChangesAsync();
+            newTemplateName[label.LabelId] = string.Empty;
+            newTemplateDescription[label.LabelId] = string.Empty;
+            await LoadTree();
+        }
+        finally { isBusy = false; }
+    }
+
+    private void StartEditTemplate(CellMappingTemplate t)
+    {
+        editingTemplateId = t.TemplateId;
+        editTemplateName = t.TemplateName;
+        editTemplateDescription = t.Description;
+    }
+    private void CancelEditTemplate() => editingTemplateId = null;
+
+    private async Task SaveTemplate(CellMappingTemplate t)
+    {
+        if (editingTemplateId != t.TemplateId) return;
+        isBusy = true;
+        try
+        {
+            using var db = DbFactory.CreateDbContext();
+            var entity = await db.CellMappingTemplates.FirstOrDefaultAsync(x => x.TemplateId == t.TemplateId);
+            if (entity != null)
+            {
+                entity.TemplateName = editTemplateName.Trim();
+                entity.Description = editTemplateDescription?.Trim();
+                entity.UpdatedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+            }
+        }
+        finally
+        {
+            editingTemplateId = null;
+            isBusy = false;
+            await LoadTree();
+        }
+    }
+
+    private async Task DeleteTemplate(CellMappingTemplate t)
+    {
+        isBusy = true;
+        try
+        {
+            using var db = DbFactory.CreateDbContext();
+            var entity = await db.CellMappingTemplates.FirstOrDefaultAsync(x => x.TemplateId == t.TemplateId);
+            if (entity != null)
+            {
+                db.CellMappingTemplates.Remove(entity);
+                await db.SaveChangesAsync();
+            }
+        }
+        finally
+        {
+            isBusy = false;
+            await LoadTree();
+        }
+    }
+
+    private async Task MoveTemplateToLabel(CellMappingTemplate t, string? labelIdStr)
+    {
+        if (!int.TryParse(labelIdStr, out var lid)) return;
+        isBusy = true;
+        try
+        {
+            using var db = DbFactory.CreateDbContext();
+            var entity = await db.CellMappingTemplates.FirstOrDefaultAsync(x => x.TemplateId == t.TemplateId);
+            if (entity != null)
+            {
+                entity.LabelId = lid;
+                entity.UpdatedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+            }
+        }
+        finally
+        {
+            isBusy = false;
+            await LoadTree();
+        }
+    }
+
+    // ページ用ダミークラス (ILogger 取得用)
+    private class CellMappingTemplatesPage { }
+}
