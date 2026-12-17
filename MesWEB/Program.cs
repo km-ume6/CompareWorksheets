@@ -19,10 +19,11 @@ builder.Logging.AddProvider(new FileLoggerProvider(Path.Combine(Directory.GetCur
 // Register code pages encoding provider so ExcelDataReader can read legacy .xls encodings
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
-// appsettings.json を基本設定として読み込み、必要に応じて appsettings.Production.json で上書きする
+// appsettings.json を基本設定として読み込み、必要に応じて appsettings.Production.json と環境変数で上書きする
 builder.Configuration.Sources.Clear();
 builder.Configuration.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
 builder.Configuration.AddJsonFile("appsettings.Production.json", optional: true, reloadOnChange: true);
+builder.Configuration.AddEnvironmentVariables();
 
 // Add services to the container.
 var interactiveServerBuilder = builder.Services.AddRazorComponents()
@@ -54,16 +55,16 @@ interactiveServerBuilder.AddHubOptions(options =>
 builder.Services.AddScoped<DeviceDetectionService>();
 
 // データベース設定
-var connectionString = builder.Configuration.GetConnectionString("Default")
-    ?? throw new InvalidOperationException("接続文字列 'Default' が appsettings.json に設定されていません。");
-
+var connectionString = MesWEB.Data.SqlServerConnectionStringFactory.Create(builder.Configuration);
+var databaseConnection = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connectionString);
 var applyMigrations = builder.Configuration.GetValue<bool>("ApplyMigrations", false);
 
-Console.WriteLine($"=== Database Configuration ===");
+Console.WriteLine("=== Database Configuration ===");
 Console.WriteLine($"Environment: {builder.Environment.EnvironmentName}");
-Console.WriteLine($"Connection String: {connectionString}");
+Console.WriteLine($"Database Server: {databaseConnection.DataSource}");
+Console.WriteLine($"Database Name: {databaseConnection.InitialCatalog}");
 Console.WriteLine($"ApplyMigrations: {applyMigrations}");
-Console.WriteLine($"==============================");
+Console.WriteLine("==============================");
 
 builder.Services.AddDbContextFactory<MesWEB.Shared.Data.AppDbContext>(options =>
   options.UseSqlServer(connectionString, sqlOptions => sqlOptions.EnableRetryOnFailure())

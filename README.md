@@ -136,7 +136,7 @@ http://サーバー名/MesWEB
 
 ## データベース
 
-### 接続文字列
+### 基準となる接続文字列
 `appsettings.json`で設定:
 ```json
 {
@@ -144,6 +144,31 @@ http://サーバー名/MesWEB
     "Default": "Server=192.168.11.15,1433;Database=CGNotes;User Id=sa;Password=***;Encrypt=False;TrustServerCertificate=True;MultipleActiveResultSets=True"
   }
 }
+```
+
+必要に応じて、環境変数で接続要素を個別に上書きできます。環境変数は .NET の階層キー形式（`:` を `__` に置換）です。
+
+| 環境変数 | 接続要素 |
+| --- | --- |
+| `Database__Server` | SQL Server ホスト名 |
+| `Database__Port` | ポート番号 |
+| `Database__Name` | データベース名 |
+| `Database__UserId` | SQL Server ログイン名 |
+| `Database__Password` | SQL Server パスワード |
+| `Database__Encrypt` | 暗号化（`true` / `false`） |
+| `Database__TrustServerCertificate` | サーバー証明書を信頼するか（`true` / `false`） |
+| `Database__MultipleActiveResultSets` | MARS（`true` / `false`） |
+| `Database__ConnectionTimeout` | 接続タイムアウト（秒） |
+
+未指定の要素は `ConnectionStrings:Default` の値を引き継ぎます。パスワードなどの機密値はソース管理対象の JSON ではなく、環境変数やシークレット管理機能で設定してください。
+
+例（PowerShell）:
+```powershell
+$env:Database__Server = "sql.example.local"
+$env:Database__Port = "1433"
+$env:Database__Name = "MyDatabase"
+$env:Database__UserId = "appuser"
+$env:Database__Password = "<password>"
 ```
 
 ### マイグレーション

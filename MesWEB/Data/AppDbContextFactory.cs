@@ -8,21 +8,16 @@ namespace MesWEB.Data
     {
         public MesWEB.Shared.Data.AppDbContext CreateDbContext(string[] args)
         {
-            var builder = new ConfigurationBuilder()
+            var config = new ConfigurationBuilder()
                 .SetBasePath(Directory.GetCurrentDirectory())
-                .AddJsonFile("appsettings.json", optional: true);
+                .AddJsonFile("appsettings.json", optional: true)
+                .AddJsonFile("appsettings.Production.json", optional: true)
+                .AddEnvironmentVariables()
+                .Build();
 
-            var config = builder.Build();
-
-            var conn = config.GetConnectionString("Default");
-
-            if (string.IsNullOrWhiteSpace(conn))
-            {
-                throw new InvalidOperationException("appsettings.json の ConnectionStrings:Default を設定してください。");
-            }
-
+            var connectionString = SqlServerConnectionStringFactory.Create(config);
             var optionsBuilder = new DbContextOptionsBuilder<MesWEB.Shared.Data.AppDbContext>();
-            optionsBuilder.UseSqlServer(conn, sqlOptions => sqlOptions.EnableRetryOnFailure());
+            optionsBuilder.UseSqlServer(connectionString, sqlOptions => sqlOptions.EnableRetryOnFailure());
 
             return new MesWEB.Shared.Data.AppDbContext(optionsBuilder.Options);
         }
